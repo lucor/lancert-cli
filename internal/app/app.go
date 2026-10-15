@@ -98,9 +98,11 @@ func New(config Config) (*Runner, error) {
 
 // Ensure obtains a certificate for targetIP or reuses the current usable one.
 func (r *Runner) Ensure(ctx context.Context, targetIP string) error {
-	if _, err := target.Parse(targetIP); err != nil {
+	addr, err := target.Parse(targetIP)
+	if err != nil {
 		return err
 	}
+	targetIP = addr.String()
 	registration, found, err := r.store.LoadRegistration(targetIP)
 	if err != nil {
 		return err

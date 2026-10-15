@@ -1,4 +1,4 @@
-// Package target validates the private IPv4 addresses supported by Lancert.
+// Package target validates the private IP addresses supported by Lancert.
 package target
 
 import (
@@ -14,7 +14,9 @@ var privateRanges = [...]netip.Prefix{
 	netip.MustParsePrefix("192.168.0.0/16"),
 }
 
-// Candidate is a private IPv4 address assigned to a local network interface.
+var privateIPv6Range = netip.MustParsePrefix("fd00::/8")
+
+// Candidate is a private IP address assigned to a local network interface.
 type Candidate struct {
 	Address   netip.Addr
 	Interface string
@@ -26,21 +28,28 @@ type interfaceInfo struct {
 	addresses []net.Addr
 }
 
-// Parse accepts only canonical RFC 1918 IPv4 addresses.
+// Parse accepts RFC 1918 IPv4 and locally assigned ULA IPv6 addresses.
 func Parse(value string) (netip.Addr, error) {
 	addr, err := netip.ParseAddr(value)
-	if err != nil || !addr.Is4() || addr.String() != value {
-		return netip.Addr{}, fmt.Errorf("%q is not a canonical private IPv4 address", value)
+	if err != nil || addr.Zone() != "" || addr.Is4In6() {
+		return netip.Addr{}, fmt.Errorf("%q is not a supported private IP address", value)
 	}
-	for _, prefix := range privateRanges {
-		if prefix.Contains(addr) {
-			return addr, nil
+	if addr.Is4() {
+		if addr.String() != value {
+			return netip.Addr{}, fmt.Errorf("%q is not a canonical private IPv4 address", value)
 		}
+		for _, prefix := range privateRanges {
+			if prefix.Contains(addr) {
+				return addr, nil
+			}
+		}
+	} else if addr.Is6() && privateIPv6Range.Contains(addr) {
+		return addr, nil
 	}
-	return netip.Addr{}, fmt.Errorf("%s is not an RFC 1918 private IPv4 address", value)
+	return netip.Addr{}, fmt.Errorf("%s is not a supported private IP address", value)
 }
 
-// Discover returns the private IPv4 addresses assigned to active local interfaces.
+// Discover returns the supported private IP addresses assigned to active local interfaces.
 func Discover() ([]Candidate, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {

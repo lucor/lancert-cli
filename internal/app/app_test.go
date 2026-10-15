@@ -195,3 +195,35 @@ func TestEnsurePersistsRegistrationBeforeIssuance(t *testing.T) {
 		t.Fatalf("issuance attempts = %d, want 2", issuer.calls)
 	}
 }
+
+func TestEnsureCanonicalizesIPv6TargetBeforeRegistration(t *testing.T) {
+	t.Parallel()
+	const canonicalIP = "fd12:3456:789a:1::25"
+	var registrations int
+	httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if got, want := r.URL.EscapedPath(), "/register/"+canonicalIP; got != want {
+			t.Fatalf("registration URL path = %q, want %q", got, want)
+		}
+		if r.URL.Path != "/register/"+canonicalIP {
+			return jsonResponse(http.StatusNotFound, `{"error":"not_found"}`), nil
+		}
+		registrations++
+		return jsonResponse(http.StatusCreated, `{"hostname":"quiet-otter.lancert.dev","username":"12345678-1234-4234-9234-123456789abc","password":"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN","subdomain":"quiet-otter","fulldomain":"_acme-challenge.quiet-otter.lancert.dev"}`), nil
+	})}
+	runner, err := New(Config{APIURL: "https://api.test", ConfigDir: filepath.Join(t.TempDir(), "state"), HTTPClient: httpClient, AcceptTerms: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.issuer = &failingIssuer{}
+	input := "FD12:3456:789A:0001:0000:0000:0000:0025"
+	if err := runner.Ensure(context.Background(), input); err == nil {
+		t.Fatal("Ensure() unexpectedly succeeded")
+	}
+	if registrations != 1 {
+		t.Fatalf("registration requests = %d, want 1", registrations)
+	}
+	registration, found, err := runner.store.LoadRegistration(canonicalIP)
+	if err != nil || !found || registration.TargetIP != canonicalIP {
+		t.Fatalf("stored registration = %#v, %v, %v", registration, found, err)
+	}
+}

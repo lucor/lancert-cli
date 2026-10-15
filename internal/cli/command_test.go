@@ -27,7 +27,7 @@ func TestNoArgumentSuggestsSingleDetectedAddress(t *testing.T) {
 	t.Parallel()
 	var output bytes.Buffer
 	printTargetSuggestions(&output, []target.Candidate{{Address: netip.MustParseAddr("192.168.1.50"), Interface: "en0"}})
-	want := "Detected private IPv4 address:\n\n  192.168.1.50    (en0)\n\nRun:\n  lancert 192.168.1.50\n"
+	want := "Detected private IP address:\n\n  192.168.1.50 (en0)\n\nRun:\n  lancert 192.168.1.50\n"
 	if output.String() != want {
 		t.Fatalf("output = %q, want %q", output.String(), want)
 	}
@@ -40,7 +40,7 @@ func TestNoArgumentSuggestsMultipleDetectedAddresses(t *testing.T) {
 		{Address: netip.MustParseAddr("10.8.0.12"), Interface: "utun3"},
 		{Address: netip.MustParseAddr("192.168.1.50"), Interface: "en0"},
 	})
-	want := "Detected private IPv4 addresses:\n\n  10.8.0.12       (utun3)\n  192.168.1.50    (en0)\n\nChoose the address where your application is reachable, then run:\n  lancert <address>\n"
+	want := "Detected private IP addresses:\n\n  10.8.0.12    (utun3)\n  192.168.1.50 (en0)\n\nChoose the address where your application is reachable, then run:\n  lancert <address>\n"
 	if output.String() != want {
 		t.Fatalf("output = %q, want %q", output.String(), want)
 	}
@@ -50,7 +50,17 @@ func TestNoArgumentWithoutDetectedAddress(t *testing.T) {
 	t.Parallel()
 	var output bytes.Buffer
 	printTargetSuggestions(&output, nil)
-	want := "No private IPv4 addresses were detected.\nProvide the address where your application is reachable:\n  lancert <address>\n"
+	want := "No supported private IP addresses were detected.\nProvide the address where your application is reachable:\n  lancert <address>\n"
+	if output.String() != want {
+		t.Fatalf("output = %q, want %q", output.String(), want)
+	}
+}
+
+func TestNoArgumentSuggestsIPv6Address(t *testing.T) {
+	t.Parallel()
+	var output bytes.Buffer
+	printTargetSuggestions(&output, []target.Candidate{{Address: netip.MustParseAddr("fd12:3456:789a:1::25"), Interface: "en0"}})
+	want := "Detected private IP address:\n\n  fd12:3456:789a:1::25 (en0)\n\nRun:\n  lancert fd12:3456:789a:1::25\n"
 	if output.String() != want {
 		t.Fatalf("output = %q, want %q", output.String(), want)
 	}

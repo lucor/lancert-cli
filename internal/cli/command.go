@@ -53,7 +53,7 @@ func newCommand(configDir string, stdin io.Reader, stdout, stderr io.Writer) *ur
 	}
 	return &urfavecli.Command{
 		Name:      app.ProductName,
-		Usage:     "obtain a browser-trusted TLS certificate from Lancert for a private IPv4 development target",
+		Usage:     "obtain a browser-trusted TLS certificate from Lancert for a private IP development target",
 		Version:   Version,
 		Writer:    stdout,
 		ErrWriter: stderr,
@@ -75,7 +75,7 @@ func newCommand(configDir string, stdin io.Reader, stdout, stderr io.Writer) *ur
 				return suggestTarget(stdout)
 			}
 			if cmd.NArg() > 1 {
-				return urfavecli.Exit("expected one private IPv4 address", 2)
+				return urfavecli.Exit("expected one private IP address", 2)
 			}
 			return executeEnsure(ctx, cmd, cmd.Args().First(), stdin, stdout)
 		},
@@ -85,7 +85,7 @@ func newCommand(configDir string, stdin io.Reader, stdout, stderr io.Writer) *ur
 func suggestTarget(output io.Writer) error {
 	candidates, err := target.Discover()
 	if err != nil {
-		return fmt.Errorf("detect private IPv4 addresses: %w", err)
+		return fmt.Errorf("detect private IP addresses: %w", err)
 	}
 	printTargetSuggestions(output, candidates)
 	return nil
@@ -93,7 +93,7 @@ func suggestTarget(output io.Writer) error {
 
 func printTargetSuggestions(output io.Writer, candidates []target.Candidate) {
 	if len(candidates) == 0 {
-		fmt.Fprintln(output, "No private IPv4 addresses were detected.")
+		fmt.Fprintln(output, "No supported private IP addresses were detected.")
 		fmt.Fprintln(output, "Provide the address where your application is reachable:")
 		fmt.Fprintln(output, "  lancert <address>")
 		return
@@ -102,9 +102,15 @@ func printTargetSuggestions(output io.Writer, candidates []target.Candidate) {
 	if len(candidates) > 1 {
 		label = "addresses"
 	}
-	fmt.Fprintf(output, "Detected private IPv4 %s:\n\n", label)
+	fmt.Fprintf(output, "Detected private IP %s:\n\n", label)
+	addressWidth := 0
 	for _, candidate := range candidates {
-		fmt.Fprintf(output, "  %-15s (%s)\n", candidate.Address, candidate.Interface)
+		if width := len(candidate.Address.String()); width > addressWidth {
+			addressWidth = width
+		}
+	}
+	for _, candidate := range candidates {
+		fmt.Fprintf(output, "  %-*s (%s)\n", addressWidth, candidate.Address, candidate.Interface)
 	}
 	fmt.Fprintln(output)
 	if len(candidates) == 1 {

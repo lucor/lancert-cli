@@ -57,7 +57,8 @@ func New(baseURL string, httpClient *http.Client, userAgent string) (*Client, er
 // Register creates credentials for targetIP. The server returns the password only once.
 func (c *Client) Register(ctx context.Context, targetIP string) (Registration, error) {
 	u := *c.base
-	u.Path += "/register/" + url.PathEscape(targetIP)
+	// URL.Path stores decoded text; URL.String handles escaping when needed.
+	u.Path += "/register/" + targetIP
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), nil)
 	if err != nil {
 		return Registration{}, fmt.Errorf("create registration request: %w", err)
