@@ -28,6 +28,12 @@ go install go.lucor.dev/lancert-cli/cmd/lancert@latest
 lancert 192.168.1.50
 ```
 
+For an IPv6 ULA target, use an address in `fd00::/8`:
+
+```console
+lancert fd12:3456:789a:1::25
+```
+
 On the first request, the CLI asks you to accept the selected certificate
 authority's terms. It then prints output similar to:
 
@@ -46,12 +52,13 @@ By default, the CLI uses Let's Encrypt. Its terms, policies, and rate limits
 apply. Use `--acme-directory` to select another ACME-compatible certificate
 authority.
 
-The CLI accepts only private IPv4 addresses in `10.0.0.0/8`, `172.16.0.0/12`,
-and `192.168.0.0/16`.
+The CLI accepts RFC 1918 IPv4 addresses in `10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, and locally assigned IPv6 ULA addresses in `fd00::/8`.
+Other IPv6 ranges, including globally routable addresses, are not supported.
 
 If you are unsure which address to use, run `lancert` without an argument. It
-lists the private IPv4 addresses on active local network interfaces and shows
-the command to run. Lancert does not select an address or request a certificate
+lists supported addresses on active local network interfaces and shows the
+command to run. Lancert does not select an address or request a certificate
 until you provide one explicitly.
 
 ## Renew certificates
@@ -100,7 +107,8 @@ For example, on Linux:
 │   ├── <acme-directory-hash>.pem
 │   └── <acme-directory-hash>.terms
 ├── registrations/
-│   └── 192.168.1.50.json
+│   ├── 192_168_1_50.json
+│   └── fd12_3456_789a_1__25.json
 └── certs/
     └── quiet-otter.lancert.dev/
         ├── fullchain.pem

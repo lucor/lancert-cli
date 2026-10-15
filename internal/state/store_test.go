@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -56,6 +57,62 @@ func TestRegistrationAndAccountPersistence(t *testing.T) {
 	info, err := os.Stat(store.registrationPath(registration.TargetIP))
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("registration mode = %v, err %v", info.Mode().Perm(), err)
+	}
+}
+
+func TestRegistrationFilenamesArePortableAndLegacyFilesLoad(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "lancert")
+	store, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for targetIP, wantFilename := range map[string]string{
+		"192.168.1.50":         "192_168_1_50.json",
+		"fd12:3456:789a:1::25": "fd12_3456_789a_1__25.json",
+	} {
+		registration := testRegistration(targetIP)
+		if err := store.SaveRegistration(registration); err != nil {
+			t.Fatal(err)
+		}
+		if got := filepath.Base(store.registrationPath(targetIP)); got != wantFilename {
+			t.Fatalf("registration filename = %q, want %q", got, wantFilename)
+		}
+		if _, err := os.Stat(store.registrationPath(targetIP)); err != nil {
+			t.Fatalf("registration file for %s: %v", targetIP, err)
+		}
+	}
+
+	legacy := testRegistration("192.168.1.51")
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyPath := store.legacyRegistrationPath(legacy.TargetIP)
+	if err := os.WriteFile(legacyPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.LoadRegistration(legacy.TargetIP); err != nil || !found {
+		t.Fatalf("LoadRegistration() for legacy file = found %v, err %v", found, err)
+	}
+	registrations, err := store.Registrations()
+	if err != nil || len(registrations) != 3 {
+		t.Fatalf("Registrations() = %d entries, err %v; want 3", len(registrations), err)
+	}
+	if err := store.SaveRegistration(legacy); err != nil {
+		t.Fatal(err)
+	}
+	assertNotExists(t, legacyPath)
+	if _, err := os.Stat(store.registrationPath(legacy.TargetIP)); err != nil {
+		t.Fatalf("migrated registration file: %v", err)
+	}
+}
+
+func testRegistration(targetIP string) Registration {
+	return Registration{
+		TargetIP: targetIP, APIURL: "https://lancert.dev",
+		ACMEDirectory: "https://acme.example/directory", CreatedAt: time.Now().UTC(),
+		Credentials: lancertapi.Registration{Hostname: "quiet-otter.lancert.dev", Username: "12345678-1234-4234-9234-123456789abc", Password: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN", Subdomain: "quiet-otter", FullDomain: "_acme-challenge.quiet-otter.lancert.dev"},
 	}
 }
 

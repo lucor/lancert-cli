@@ -1,4 +1,4 @@
-// Command lancert obtains browser-trusted certificates for private IPv4 development targets.
+// Command lancert obtains browser-trusted certificates for private IP development targets.
 package main
 
 import (

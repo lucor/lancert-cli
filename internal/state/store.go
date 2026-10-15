@@ -14,9 +14,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"go.lucor.dev/lancert-cli/internal/lancertapi"
@@ -82,24 +84,45 @@ func (s *Store) LoadRegistration(targetIP string) (Registration, bool, error) {
 	path := s.registrationPath(targetIP)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
+		// Older versions used the IP address verbatim as the filename.
+		if legacyPath := s.legacyRegistrationPath(targetIP); legacyPath != "" {
+			data, err = os.ReadFile(legacyPath)
+		}
+	}
+	if errors.Is(err, fs.ErrNotExist) {
 		return Registration{}, false, nil
 	}
 	if err != nil {
 		return Registration{}, false, fmt.Errorf("read registration: %w", err)
 	}
+	return decodeRegistration(data, targetIP)
+}
+
+func decodeRegistration(data []byte, targetIP string) (Registration, bool, error) {
+	registration, err := decodeRegistrationFile(data)
+	if err != nil {
+		return Registration{}, false, err
+	}
+	if registration.TargetIP != targetIP {
+		return Registration{}, false, errors.New("registration state is incomplete")
+	}
+	return registration, true, nil
+}
+
+func decodeRegistrationFile(data []byte) (Registration, error) {
 	var registration Registration
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&registration); err != nil {
-		return Registration{}, false, fmt.Errorf("decode registration: %w", err)
+		return Registration{}, fmt.Errorf("decode registration: %w", err)
 	}
-	if registration.TargetIP != targetIP || registration.APIURL == "" || registration.ACMEDirectory == "" {
-		return Registration{}, false, errors.New("registration state is incomplete")
+	if registration.TargetIP == "" || registration.APIURL == "" || registration.ACMEDirectory == "" {
+		return Registration{}, errors.New("registration state is incomplete")
 	}
 	if err := registration.Credentials.Validate(); err != nil {
-		return Registration{}, false, fmt.Errorf("registration credentials: %w", err)
+		return Registration{}, fmt.Errorf("registration credentials: %w", err)
 	}
-	return registration, true, nil
+	return registration, nil
 }
 
 // SaveRegistration atomically persists credentials before certificate issuance.
@@ -112,7 +135,16 @@ func (s *Store) SaveRegistration(registration Registration) error {
 		return fmt.Errorf("encode registration: %w", err)
 	}
 	data = append(data, '\n')
-	return atomicWrite(s.registrationPath(registration.TargetIP), data, 0o600)
+	if err := atomicWrite(s.registrationPath(registration.TargetIP), data, 0o600); err != nil {
+		return err
+	}
+	legacyPath := s.legacyRegistrationPath(registration.TargetIP)
+	if legacyPath != "" && legacyPath != s.registrationPath(registration.TargetIP) {
+		if err := os.Remove(legacyPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove legacy registration file: %w", err)
+		}
+	}
+	return nil
 }
 
 // Registrations loads every managed registration in stable target order.
@@ -121,19 +153,32 @@ func (s *Store) Registrations() ([]Registration, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list registrations: %w", err)
 	}
-	var registrations []Registration
+	byTarget := make(map[string]Registration)
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
-		targetIP := entry.Name()[:len(entry.Name())-len(".json")]
-		registration, found, err := s.LoadRegistration(targetIP)
+		path := filepath.Join(s.root, "registrations", entry.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", entry.Name(), err)
+		}
+		registration, err := decodeRegistrationFile(data)
 		if err != nil {
 			return nil, fmt.Errorf("load %s: %w", entry.Name(), err)
 		}
-		if found {
-			registrations = append(registrations, registration)
+		legacyPath := s.legacyRegistrationPath(registration.TargetIP)
+		isLegacyFilename := legacyPath != "" && entry.Name() == filepath.Base(legacyPath)
+		if !isLegacyFilename && entry.Name() != s.registrationFilename(registration.TargetIP) {
+			return nil, fmt.Errorf("load %s: registration filename does not match target", entry.Name())
 		}
+		if _, exists := byTarget[registration.TargetIP]; !exists || entry.Name() == s.registrationFilename(registration.TargetIP) {
+			byTarget[registration.TargetIP] = registration
+		}
+	}
+	registrations := make([]Registration, 0, len(byTarget))
+	for _, registration := range byTarget {
+		registrations = append(registrations, registration)
 	}
 	sort.Slice(registrations, func(i, j int) bool { return registrations[i].TargetIP < registrations[j].TargetIP })
 	return registrations, nil
@@ -232,7 +277,20 @@ func backupFile(path string) error {
 	return nil
 }
 
+func (s *Store) registrationFilename(targetIP string) string {
+	filename := strings.NewReplacer(".", "_", ":", "_").Replace(targetIP)
+	return filename + ".json"
+}
+
 func (s *Store) registrationPath(targetIP string) string {
+	return filepath.Join(s.root, "registrations", s.registrationFilename(targetIP))
+}
+
+func (s *Store) legacyRegistrationPath(targetIP string) string {
+	addr, err := netip.ParseAddr(targetIP)
+	if err != nil || !addr.Is4() {
+		return ""
+	}
 	return filepath.Join(s.root, "registrations", targetIP+".json")
 }
 
