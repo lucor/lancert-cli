@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/mholt/acmez/v3 v3.1.7
-	github.com/urfave/cli/v3 v3.10.1
+	github.com/urfave/cli/v3 v3.14.0
 )
 
 require (
