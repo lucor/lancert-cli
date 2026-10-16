@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -50,13 +51,27 @@ func TestRegistrationAndAccountPersistence(t *testing.T) {
 	}
 	for _, path := range []string{root, filepath.Join(root, "registrations"), filepath.Join(root, "accounts")} {
 		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm() != 0o700 {
-			t.Fatalf("directory %s mode = %v, err %v", path, info.Mode().Perm(), err)
+		if err != nil {
+			t.Fatal(err)
 		}
+		assertPermissionMode(t, path, info, 0o700)
 	}
-	info, err := os.Stat(store.registrationPath(registration.TargetIP))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("registration mode = %v, err %v", info.Mode().Perm(), err)
+	path := store.registrationPath(registration.TargetIP)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPermissionMode(t, path, info, 0o600)
+}
+
+func assertPermissionMode(t *testing.T, path string, info os.FileInfo, want os.FileMode) {
+	t.Helper()
+	// Windows does not expose NTFS ACLs through FileMode permissions.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if got := info.Mode().Perm(); got != want {
+		t.Fatalf("path %s mode = %v, want %v", path, got, want)
 	}
 }
 
@@ -143,9 +158,10 @@ func TestSaveCertificateReplacesFilesAndKeepsBackups(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o600 {
+		if info.Mode()&os.ModeSymlink != 0 {
 			t.Fatalf("file %s mode = %v", path, info.Mode())
 		}
+		assertPermissionMode(t, path, info, 0o600)
 	}
 }
 
