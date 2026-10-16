@@ -1,6 +1,7 @@
 # Lancert CLI
 
-Lancert gets a trusted HTTPS certificate for an app on your private network.
+Lancert gets a trusted HTTPS certificate for an app on your private network,
+with support for **private IPv4 and locally assigned IPv6 ULA addresses**.
 You do not need to own a domain, set up DNS, or install a local certificate authority.
 
 Lancert uses the standard ACME DNS-01 challenge. The CLI keeps the ACME
@@ -10,7 +11,22 @@ short-lived DNS challenge records needed by the certificate authority.
 
 ## Install
 
-With Homebrew:
+The CLI supports macOS, Linux, and Windows on amd64 and arm64.
+
+Download a prebuilt binary from the
+[GitHub releases page](https://github.com/lucor/lancert-cli/releases).
+Choose the archive for your operating system and architecture:
+
+| Operating system | Architectures | Archive |
+| --- | --- | --- |
+| macOS (`darwin`) | `amd64`, `arm64` | `.tar.gz` |
+| Linux | `amd64`, `arm64` | `.tar.gz` |
+| Windows | `amd64`, `arm64` | `.zip` |
+
+Extract the archive and add the directory containing `lancert` (or
+`lancert.exe` on Windows) to your `PATH`.
+
+On macOS or Linux, you can also install with Homebrew:
 
 ```console
 brew install lucor/tap/lancert
@@ -24,13 +40,13 @@ go install go.lucor.dev/lancert-cli/cmd/lancert@latest
 
 ## Get a certificate
 
+Request a certificate for the address where your app is reachable:
+
 ```console
+# IPv4
 lancert 192.168.1.50
-```
 
-For an IPv6 ULA target, use an address in `fd00::/8`:
-
-```console
+# IPv6 ULA
 lancert fd12:3456:789a:1::25
 ```
 
@@ -52,14 +68,21 @@ By default, the CLI uses Let's Encrypt. Its terms, policies, and rate limits
 apply. Use `--acme-directory` to select another ACME-compatible certificate
 authority.
 
-The CLI accepts RFC 1918 IPv4 addresses in `10.0.0.0/8`, `172.16.0.0/12`,
-`192.168.0.0/16`, and locally assigned IPv6 ULA addresses in `fd00::/8`.
-Other IPv6 ranges, including globally routable addresses, are not supported.
-
 If you are unsure which address to use, run `lancert` without an argument. It
 lists supported addresses on active local network interfaces and shows the
 command to run. Lancert does not select an address or request a certificate
 until you provide one explicitly.
+
+## Supported addresses
+
+| Target | Accepted ranges | DNS records |
+| --- | --- | --- |
+| Private IPv4 | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` (RFC 1918) | `A` |
+| Locally assigned IPv6 ULA | `fd00::/8` | `AAAA` |
+
+The Lancert service publishes address records for the assigned hostname and
+its wildcard using the registered address family. Other address ranges are
+rejected, including public, loopback, link-local, and CGNAT addresses.
 
 ## Renew certificates
 
@@ -69,8 +92,8 @@ lancert renew
 
 When the certificate authority provides ACME Renewal Information (ARI), the
 command chooses a stable time inside its suggested renewal window. If ARI is
-unavailable, it renews certificates within 30 days of expiry. It is safe to
-invoke regularly from cron, systemd, or launchd.
+unavailable, it renews certificates within 30 days of expiry. Schedule it with
+cron or systemd on Linux, launchd on macOS, or Task Scheduler on Windows.
 
 ## List managed certificates
 
@@ -97,7 +120,7 @@ Lancert stores its data in your standard configuration directory:
 
 - Linux: `${XDG_CONFIG_HOME:-~/.config}/lancert`
 - macOS: `~/Library/Application Support/lancert`
-- Windows: `%AppData%\\lancert`
+- Windows: `%AppData%\lancert`
 
 For example, on Linux:
 
