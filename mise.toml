@@ -1,6 +1,6 @@
 [tools]
 go = "1.27"
-goreleaser = "2.18.2"
+goreleaser = "2.18.3"
 
 [tasks.setup]
 description = "Download Go module dependencies"
