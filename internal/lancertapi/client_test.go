@@ -2,6 +2,7 @@ package lancertapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -50,6 +51,49 @@ func TestRegisterAndUpdate(t *testing.T) {
 	const txt = "abcdefghijklmnopqrstuvwxyzABCDEFGH012345678"
 	if err := client.Update(context.Background(), registration, txt); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestDisableRedactsCredentials checks diagnostic output when the service echoes headers.
+func TestDisableRedactsCredentials(t *testing.T) {
+	registration := Registration{
+		Username:  "12345678-1234-4234-9234-123456789abc",
+		Password:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN",
+		Subdomain: "quiet-otter",
+	}
+	httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		result := response(http.StatusUnauthorized, `{"error":"rejected `+r.Header.Get("X-Api-User")+`"}`)
+		result.Header.Set("Retry-After", r.Header.Get("X-Api-Key"))
+		return result, nil
+	})}
+	client, err := New("https://api.test", httpClient, "lancert-cli/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = client.Disable(context.Background(), registration)
+	const want = "disable registration: rejected [redacted] (retry after [redacted])"
+	if err == nil || err.Error() != want {
+		t.Fatal("disable error did not redact echoed credentials")
+	}
+}
+
+// TestDisableTransportFailure checks that transport errors remain available to callers.
+func TestDisableTransportFailure(t *testing.T) {
+	registration := Registration{
+		Username:  "12345678-1234-4234-9234-123456789abc",
+		Password:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN",
+		Subdomain: "quiet-otter",
+	}
+	unavailable := errors.New("connection refused")
+	httpClient := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, unavailable
+	})}
+	client, err := New("https://api.test", httpClient, "lancert-cli/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Disable(context.Background(), registration); !errors.Is(err, unavailable) {
+		t.Fatalf("Disable() error = %v, want %v", err, unavailable)
 	}
 }
 

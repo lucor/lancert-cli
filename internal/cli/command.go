@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	urfavecli "github.com/urfave/cli/v3"
@@ -69,6 +70,20 @@ func newCommand(configDir string, stdin io.Reader, stdout, stderr io.Writer) *ur
 			{Name: "list", Usage: "list locally managed certificates", Action: func(ctx context.Context, cmd *urfavecli.Command) error {
 				return executeList(ctx, cmd, stdout)
 			}},
+			{
+				Name:      "disable",
+				Usage:     "permanently disable a locally managed registration",
+				ArgsUsage: "<private-ip>",
+				Flags: []urfavecli.Flag{
+					&urfavecli.BoolFlag{
+						Name:  "yes",
+						Usage: "disable without asking for confirmation",
+					},
+				},
+				Action: func(ctx context.Context, cmd *urfavecli.Command) error {
+					return executeDisable(ctx, cmd, stdin, stdout)
+				},
+			},
 		},
 		Action: func(ctx context.Context, cmd *urfavecli.Command) error {
 			if cmd.NArg() == 0 {
@@ -165,6 +180,46 @@ func executeList(ctx context.Context, cmd *urfavecli.Command, stdout io.Writer) 
 	return runner.List(ctx)
 }
 
+// executeDisable confirms and disables one locally managed registration.
+func executeDisable(ctx context.Context, cmd *urfavecli.Command, stdin io.Reader, stdout io.Writer) error {
+	if cmd.NArg() != 1 {
+		return errors.New("expected one private IP address")
+	}
+	commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	configDir, err := commandConfigDir(cmd)
+	if err != nil {
+		return err
+	}
+	runner, err := app.New(app.Config{
+		ConfigDir:  configDir,
+		HTTPClient: &http.Client{Timeout: defaultHTTPTimeout},
+		UserAgent:  "lancert-cli/" + Version,
+	})
+	if err != nil {
+		return err
+	}
+	pending, err := runner.PrepareDisable(cmd.Args().First())
+	if err != nil {
+		return err
+	}
+	if !cmd.Bool("yes") {
+		_, err := fmt.Fprintf(stdout, "Hostname: %s\nThis action cannot be undone.\nDisable this registration? [y/N] ", pending.Hostname())
+		if err != nil {
+			return fmt.Errorf("show disable confirmation: %w", err)
+		}
+		var answer string
+		if _, err := fmt.Fscanln(stdin, &answer); err != nil || !(strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")) {
+			return errors.New("registration disable was not confirmed")
+		}
+	}
+	if err := pending.Disable(commandCtx); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Registration disabled and removed from local management: %s\n", pending.Hostname())
+	return nil
+}
+
 func newRunner(cmd *urfavecli.Command, stdout io.Writer) (*app.Runner, error) {
 	return newRunnerConfig(cmd, stdout, cmd.Bool("accept-terms"))
 }
@@ -173,6 +228,7 @@ func newRunnerWithTerms(cmd *urfavecli.Command, stdout io.Writer) (*app.Runner, 
 	return newRunnerConfig(cmd, stdout, true)
 }
 
+// newRunnerConfig configures a runner for commands that may use ACME.
 func newRunnerConfig(cmd *urfavecli.Command, stdout io.Writer, acceptTerms bool) (*app.Runner, error) {
 	acmeHTTPClient, err := acmeClient(cmd.String("ca-cert"))
 	if err != nil {
@@ -182,12 +238,9 @@ func newRunnerConfig(cmd *urfavecli.Command, stdout io.Writer, acceptTerms bool)
 	if err != nil {
 		return nil, err
 	}
-	configDir := cmd.String("config-dir")
-	if configDir == "" {
-		configDir, err = state.DefaultDir()
-		if err != nil {
-			return nil, err
-		}
+	configDir, err := commandConfigDir(cmd)
+	if err != nil {
+		return nil, err
 	}
 	return app.New(app.Config{
 		APIURL: cmd.String("api-url"), ACMEDirectory: cmd.String("acme-directory"), Email: cmd.String("email"),
@@ -195,6 +248,14 @@ func newRunnerConfig(cmd *urfavecli.Command, stdout io.Writer, acceptTerms bool)
 		HTTPClient: &http.Client{Timeout: defaultHTTPTimeout}, ACMEHTTPClient: acmeHTTPClient,
 		Resolver: resolver, Output: stdout, UserAgent: "lancert-cli/" + Version,
 	})
+}
+
+// commandConfigDir returns the selected local state directory or the platform default.
+func commandConfigDir(cmd *urfavecli.Command) (string, error) {
+	if configDir := cmd.String("config-dir"); configDir != "" {
+		return configDir, nil
+	}
+	return state.DefaultDir()
 }
 
 func acmeClient(certificatePath string) (*http.Client, error) {

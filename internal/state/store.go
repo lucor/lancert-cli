@@ -147,6 +147,38 @@ func (s *Store) SaveRegistration(registration Registration) error {
 	return nil
 }
 
+// RemoveRegistration removes the saved files for a normalized target address.
+func (s *Store) RemoveRegistration(targetIP string) error {
+	// Keep the current registration available for retry if legacy cleanup fails.
+	for _, path := range []string{s.legacyRegistrationPath(targetIP), s.registrationPath(targetIP)} {
+		if path == "" {
+			continue
+		}
+		if err := removeRegistrationFile(path); err != nil {
+			return fmt.Errorf("remove registration file: %w", err)
+		}
+	}
+	return nil
+}
+
+// removeRegistrationFile removes only files or links, leaving directories intact.
+func removeRegistrationFile(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+		return fmt.Errorf("%s is not a registration file", path)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // Registrations loads every managed registration in stable target order.
 func (s *Store) Registrations() ([]Registration, error) {
 	entries, err := os.ReadDir(filepath.Join(s.root, "registrations"))

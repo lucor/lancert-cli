@@ -114,6 +114,31 @@ Registrations are sorted by hostname. The command handles missing, expired,
 and unreadable certificates gracefully, using `not found` or `unreadable`
 in place of the certificate path when appropriate.
 
+## Disable a registration
+
+```console
+lancert disable 192.168.1.50
+lancert disable fd12:3456:789a:1::25
+lancert disable --yes 192.168.1.50
+```
+
+Provide the private IP of an existing local registration. Lancert shows the
+registered hostname and asks for confirmation. Use `--yes` to skip this prompt
+in scripts.
+
+Disabling permanently withdraws the hostname's DNS records and prevents future
+DNS-01 updates for it. Once the service confirms, Lancert removes the
+registration from local management, so `list` and `renew` skip it. The CLI
+keeps your certificate and private key files, including backups.
+
+Disabling does not revoke issued certificates. Before disabling, keep any
+certificate authority information you would need to revoke them outside Lancert.
+To register the same IP again, run `lancert <private-ip>`. The new registration
+gets a new hostname.
+
+Avoid running state-changing Lancert commands at the same time with the same
+configuration directory.
+
 ## Where Lancert stores data
 
 Lancert stores its data in your standard configuration directory:

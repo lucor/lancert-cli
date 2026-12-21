@@ -1,4 +1,4 @@
-// Package lancertapi implements the small Lancert registration and DNS update API.
+// Package lancertapi implements the Lancert registration and DNS API.
 package lancertapi
 
 import (
@@ -123,6 +123,63 @@ func (c *Client) Update(ctx context.Context, registration Registration, txt stri
 	}
 	if result.TXT != txt {
 		return errors.New("DNS update response did not confirm the submitted value")
+	}
+	return nil
+}
+
+// Disable permanently withdraws the registration and confirms the server status.
+func (c *Client) Disable(ctx context.Context, registration Registration) (returnErr error) {
+	// Server errors may echo request headers. Keep those values out of CLI output.
+	defer func() {
+		if returnErr == nil {
+			return
+		}
+		message := returnErr.Error()
+		redacted := strings.NewReplacer(registration.Username, "[redacted]", registration.Password, "[redacted]").Replace(message)
+		if redacted != message {
+			returnErr = errors.New(redacted)
+		}
+	}()
+	payload, err := json.Marshal(struct {
+		Subdomain string `json:"subdomain"`
+	}{Subdomain: registration.Subdomain})
+	if err != nil {
+		return fmt.Errorf("encode disable request: %w", err)
+	}
+	u := *c.base
+	u.Path += "/disable"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("create disable request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Api-User", registration.Username)
+	req.Header.Set("X-Api-Key", registration.Password)
+	req.Header.Set("User-Agent", c.userAgent)
+	httpClient := *c.http
+	// Custom authentication headers can otherwise follow redirects to a different host.
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("disable registration: %w", err)
+	}
+	defer resp.Body.Close()
+	if err := checkCompatibility(resp); err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return responseError("disable registration", resp)
+	}
+	var result struct {
+		Status string `json:"status"`
+	}
+	if err := decodeStrict(resp.Body, &result); err != nil {
+		return fmt.Errorf("decode disable response: %w", err)
+	}
+	if result.Status != "disabled" {
+		return errors.New("disable response did not confirm the registration was disabled")
 	}
 	return nil
 }

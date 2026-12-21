@@ -55,12 +55,59 @@ type Config struct {
 	Output         io.Writer
 }
 
-// Runner executes issuance and renewal commands.
+// Runner manages locally registered targets and their certificates.
 type Runner struct {
 	config Config
 	store  *state.Store
 	api    *lancertapi.Client
 	issuer issuer
+}
+
+// PendingDisable holds the same registration for confirmation and disabling.
+type PendingDisable struct {
+	registration state.Registration
+	store        *state.Store
+	api          *lancertapi.Client
+}
+
+// PrepareDisable looks up an existing registration and uses its saved API URL.
+func (r *Runner) PrepareDisable(targetIP string) (*PendingDisable, error) {
+	addr, err := target.Parse(targetIP)
+	if err != nil {
+		return nil, err
+	}
+	registration, found, err := r.store.LoadRegistration(addr.String())
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("no local registration for %s", addr)
+	}
+	apiClient, err := lancertapi.New(registration.APIURL, r.config.HTTPClient, r.config.UserAgent)
+	if err != nil {
+		return nil, errors.New("invalid Lancert API URL in saved registration")
+	}
+	return &PendingDisable{
+		registration: registration,
+		store:        r.store,
+		api:          apiClient,
+	}, nil
+}
+
+// Hostname returns the registered hostname to show before disabling.
+func (p *PendingDisable) Hostname() string {
+	return p.registration.Credentials.Hostname
+}
+
+// Disable removes the local registration only after the server confirms disabling.
+func (p *PendingDisable) Disable(ctx context.Context) error {
+	if err := p.api.Disable(ctx, p.registration.Credentials); err != nil {
+		return err
+	}
+	if err := p.store.RemoveRegistration(p.registration.TargetIP); err != nil {
+		return fmt.Errorf("server registration for %s has been disabled, but local cleanup failed: %w", p.Hostname(), err)
+	}
+	return nil
 }
 
 type issuer interface {
